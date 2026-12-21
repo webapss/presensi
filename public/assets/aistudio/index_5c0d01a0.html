@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presensi Pegawai</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, sans-serif; background: linear-gradient(160deg, #e6f1ef, #f8faf9 60%); color: #12312f; }
+  main { width: 100%; max-width: 480px; margin: auto; padding: clamp(10px, 3vw, 24px); }
+  main.lebar { max-width: 1200px; }
+  #guru, #masuk, .kunci > div { background: #fff; border-radius: 24px; padding: clamp(18px, 5vw, 32px); box-shadow: 0 10px 30px #0f5e5618; text-align: center; }
+  h1 { font-size: 1.35rem; margin: 12px 0; }
+  h2 { font-size: 1.1rem; margin: 8px 0 0; }
+  #jam { font-size: clamp(2rem, 10vw, 3rem); font-weight: 300; font-variant-numeric: tabular-nums; }
+  #tgl { margin-bottom: 18px; color: #557a76; }
+  input, button, select { font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px solid #c3d6d3; }
+  input, select { width: 100%; margin-bottom: 10px; background: #fff; }
+  #nip { text-align: center; font-size: 1.2rem; }
+  button { background: #0f5e56; color: #fff; border: 0; cursor: pointer; margin: 0 4px 8px 0; }
+  button.alt { background: #e3eeec; color: #12312f; }
+  button:disabled { opacity: .5; }
+  .utama { width: 100%; padding: 15px; margin-right: 0; font-weight: 600; }
+  video { display: block; width: 100%; max-height: 55vh; object-fit: cover; margin-bottom: 12px; border-radius: 20px; background: #000; transform: scaleX(-1); }
+  nav { display: flex; flex-wrap: wrap; }
+  fieldset { border: 1px solid #c3d6d3; border-radius: 12px; margin: 0 0 12px; }
+  .tabel { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: #fff; margin-bottom: 12px; }
+  td { padding: 8px; border-bottom: 1px solid #d5e4e1; }
+  #tHarian td, #tBulan td, #tTukin td { white-space: pre-line; border: 1px solid #d5e4e1; font-size: .85rem; }
+  #tHarian tr:first-child, #tBulan tr:first-child { font-weight: 700; background: #d5e4e1; }
+  .halaman select { width: auto; margin: 0 8px; }
+  .kunci { position: fixed; inset: 0; z-index: 50; overflow: auto; display: grid; place-items: center; padding: 16px; background: #0b3d38f2; }
+  .kunci > div { width: 100%; max-width: 420px; }
+  #pesan { position: fixed; z-index: 100; left: 12px; right: 12px; bottom: 12px; max-width: 560px; margin: auto; padding: 14px; border-radius: 12px; background: #ffe9a8; box-shadow: 0 6px 20px #0003; cursor: pointer; }
+  #pesan:empty { display: none; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p id="pesan" role="status" onclick="info('')"></p>
+
+  <section id="guru">
+    <header style="text-align:center">
+      <img id="logo" class="hide" alt="Logo instansi" style="max-width:110px; max-height:110px">
+      <h2 id="sekolah"></h2>
+      <h1>e-Presensi Pegawai</h1>
+      <div id="jam"></div>
+      <div id="tgl"></div>
+    </header>
+    <div id="langkahNip">
+      <input id="nip" autocomplete="off" placeholder="Nama, nomor urut, atau NIP" oninput="cariNama()">
+      <div id="hasilCari"></div>
+      <p id="identitas" role="status" style="white-space: pre-line; font-weight: 600"></p>
+      <button class="utama" onclick="mulai()">Buka kamera</button>
+      
+    </div>
+    <div id="langkahFoto" class="hide">
+      <p id="nama" style="white-space: pre-line; font-weight: 600"></p>
+      <video id="video" autoplay playsinline muted></video>
+      <button class="utama" id="rekam" onclick="rekam()">Scan wajah dan presensi</button>
+      <button class="alt" onclick="selesai()">Batal</button>
+    </div>
+    <hr style="border:0; border-top:1px solid #e3eeec">
+    <button class="alt" onclick="segarkan()">↻ Refresh</button>
+    <button class="alt" id="bPenuh" onclick="kunciLayar()">⛶ Layar penuh</button>
+    <button class="alt" id="keAdmin" onclick="tampil('masuk')">Login admin</button>
+  </section>
+
+  <section id="masuk" class="hide">
+    <h1>Login admin</h1>
+    <input id="user" placeholder="Username" autocapitalize="none">
+    <input id="pass" type="password" placeholder="Password">
+    <button onclick="masukAdmin()">Masuk</button>
+    <button class="alt" onclick="tampil('guru')">Kembali</button>
+  </section>
+
+  <section id="admin" class="hide">
+    <p id="siapa"></p>
+    <nav>
+      <button onclick="menu('mGuru')">Data pegawai</button>
+      <button onclick="menu('mJadwal')">Jadwal</button>
+      <button onclick="menu('mHarian')">Rekap harian</button>
+      <button onclick="menu('mBulan')">Rekap bulanan</button>
+      <button onclick="menu('mLokasi')">Lokasi</button>
+      <button onclick="menu('mAdmin')">Administrator</button>
+      <button onclick="menu('mSekolah')">Identitas</button>
+      <button onclick="menu('mTukin')">  </button>
+      <button onclick="menu('mBackup')">Backup data</button>
+      <button id="bLisensi" class="hide" onclick="menu('mLisensi')">Lisensi</button>
+    </nav>
+    <div id="mGuru"><h1>Data pegawai</h1>
+    <input id="fNip" inputmode="numeric" placeholder="NIP">
+    <input id="fNama" placeholder="Nama pegawai">
+    <input id="fJabatan" placeholder="Jabatan">
+    <select id="fStatus"><option value="">Status Kepegawaian</option><option>PNS</option><option>PPPK</option><option>PPPKPW</option><option>TKS</option></select>
+    <input id="fJenis" placeholder="Jenis PTK">
+    <select id="fGol"><option value="">Golongan (kosong jika tidak ada)</option><option>IV.d</option><option>IV.c</option><option>IV.b</option><option>IV.a</option><option>III.d</option><option>III.c</option><option>III.b</option><option>III.a</option><option>II.d</option><option>II.c</option><option>II.b</option><option>II.a</option><option>XII</option><option>XI</option><option>X</option><option>IX</option><option>VIII</option><option>VII</option><option>VI</option><option>V</option><option>IV</option><option>III</option><option>II</option><option>I</option></select>
+    <select id="fShift"><option value="1">Shift 1</option><option value="2">Shift 2</option><option value="3">Shift 3</option></select>
+    <button onclick="simpan()">Simpan pegawai</button>
+    <button class="alt" onclick="isiForm()">Kosongkan</button>
+    <p><button class="alt" onclick="template()">Unduh format Excel</button>
+    <label>Unggah data pegawai (.xlsx) <input type="file" accept=".xlsx,.xls" onchange="impor(this)"></label></p>
+    <h2>Unduh semua data pegawai</h2>
+    <fieldset id="cp"><legend>Pengaturan cetak</legend><label>Orientasi <select id="cporientasi"><option>Potret</option><option>Lanskap</option></select></label><label>Kertas <select id="cpkertas"><option>A4</option><option>F4</option></select></label><label>Margin kiri (cm) <input id="cpkiri" type="number" min="0" max="5" step="0.1" value="1"></label><label>Margin kanan (cm) <input id="cpkanan" type="number" min="0" max="5" step="0.1" value="1"></label><label>Margin atas (cm) <input id="cpatas" type="number" min="0" max="5" step="0.1" value="1"></label><label>Margin bawah (cm) <input id="cpbawah" type="number" min="0" max="5" step="0.1" value="1"></label></fieldset>
+    <button onclick="unduhPegawai('xlsx')">Unduh Excel</button>
+    <button onclick="unduhPegawai('pdf')">Unduh PDF</button>
+    <div class="tabel"><table id="tGuru"></table></div>
+
+    </div>
+    <div id="mJadwal"><h1>Jadwal harian</h1>
+    <p>Kosongkan semua jam untuk libur mingguan. Shift malam: isi jam pulang lebih kecil dari jam masuk (contoh 22:00 dan 06:00). Batas pulang boleh dikosongkan.</p>
+    <select id="pilihShift" onchange="gambarJadwal()"><option value="1">Shift 1</option><option value="2">Shift 2</option><option value="3">Shift 3</option></select>
+    <div class="tabel"><table id="tJadwal"></table></div>
+    <button onclick="simpanJadwal()">Simpan jadwal</button>
+    <h2>Unduh jadwal bulanan (semua shift)</h2>
+    <input id="jBulan" type="month">
+    <fieldset id="cj"><legend>Pengaturan cetak</legend><label>Orientasi <select id="cjorientasi"><option>Potret</option><option>Lanskap</option></select></label><label>Kertas <select id="cjkertas"><option>A4</option><option>F4</option></select></label><label>Margin kiri (cm) <input id="cjkiri" type="number" min="0" max="5" step="0.1" value="1"></label><label>Margin kanan (cm) <input id="cjkanan" type="number" min="0" max="5" step="0.1" value="1"></label><label>Margin atas (cm) <input id="cjatas" type="number" min="0" max="5" step="0.1" value="1"></label><label>Margin bawah (cm) <input id="cjbawah" type="number" min="0" max="5" step="0.1" value="1"></label></fieldset>
+    <button onclick="unduhJadwal()">Unduh jadwal PDF</button>
+    <h1>Hari libur</h1>
+    <input id="lTgl" type="date">
+    <input id="lKet" placeholder="Keterangan, contoh: Libur semester" maxlength="60">
+    <button onclick="tambahLibur()">Simpan hari libur</button>
+    <div class="tabel"><table id="tLibur"></table></div>
+
+    </div>
+    <div id="mBulan"><h1>Rekap bulanan</h1>
+    <p>Tiap kotak tanggal: jam masuk (atas) dan jam pulang (bawah). (T) = terlambat, I = izin, S = sakit, A = alpa, L = libur.</p>
+    <input id="bulan" type="month">
+    <button onclick="lihatBulanan()">Tampilkan</button>
+    <fieldset id="cb"><legend>Pengaturan cetak</legend><label>Orientasi <select id="cborientasi"><option>Lanskap</option><option>Potret</option></select></label><label>Kertas <select id="cbkertas"><option>A4</option><option>F4</option></select></label><label>Margin kiri (cm) <input id="cbkiri" type="number" min="0" max="5" step="0.1" value="1.5"></label><label>Margin kanan (cm) <input id="cbkanan" type="number" min="0" max="5" step="0.1" value="1.5"></label><label>Margin atas (cm) <input id="cbatas" type="number" min="0" max="5" step="0.1" value="1.5"></label><label>Margin bawah (cm) <input id="cbbawah" type="number" min="0" max="5" step="0.1" value="1.5"></label></fieldset>
+    <button class="alt" onclick="unduhBulanan('xlsx')">Unduh Excel</button>
+    <button class="alt" onclick="unduhBulanan('pdf')">Unduh PDF</button>
+    <div class="tabel"><table id="tBulan"></table></div>
+
+    </div>
+    <div id="mHarian"><h1>Rekap harian</h1>
+    <label>Dari <input id="dari" type="date"></label>
+    <label>Sampai <input id="sampai" type="date"></label>
+    <button onclick="lihat()">Tampilkan</button>
+    <fieldset id="ch"><legend>Pengaturan cetak</legend><label>Orientasi <select id="chorientasi"><option>Potret</option><option>Lanskap</option></select></label><label>Kertas <select id="chkertas"><option>A4</option><option>F4</option></select></label><label>Margin kiri (cm) <input id="chkiri" type="number" min="0" max="5" step="0.1" value="1.5"></label><label>Margin kanan (cm) <input id="chkanan" type="number" min="0" max="5" step="0.1" value="1.5"></label><label>Margin atas (cm) <input id="chatas" type="number" min="0" max="5" step="0.1" value="1.5"></label><label>Margin bawah (cm) <input id="chbawah" type="number" min="0" max="5" step="0.1" value="1.5"></label></fieldset>
+    <button class="alt" onclick="unduh('xlsx')">Unduh Excel</button>
+    <button class="alt" onclick="unduh('pdf')">Unduh PDF</button>
+    <div class="tabel"><table id="tHarian"></table></div>
+    <h1>Unduh semua rekap dengan foto (F4)</h1>
+    <p>Memakai tanggal Dari dan Sampai di atas. Maksimal 100 baris sekali unduh.</p>
+    <button onclick="unduhFoto('xlsx')">Excel + foto</button>
+    <button onclick="unduhFoto('pdf')">PDF + foto</button>
+    <h1>Atur kehadiran</h1>
+    <select id="eNip"></select>
+    <input id="eTgl" type="date">
+    <select id="eStatus"><option>Tepat waktu</option><option>Terlambat</option><option>Izin</option><option>Sakit</option><option>Alpa</option></select>
+    <label>Jam masuk <input id="eMasuk" type="time"></label>
+    <label>Jam pulang <input id="ePulang" type="time"></label>
+    <label>Surat izin/sakit (opsional, JPG/PNG/PDF, maks. 1 MB) <input id="eSurat" type="file" accept="image/jpeg,image/png,application/pdf"></label>
+    <button onclick="atur()">Simpan kehadiran</button>
+    </div>
+    <div id="mLokasi"><h1>Lokasi presensi</h1>
+      <p>Maksimal 3 titik. Pegawai bisa presensi di salah satunya. Kosongkan semua untuk tanpa batas lokasi.</p>
+      <div id="daftarLokasi"></div>
+      <button onclick="simpanLokasi()">Simpan lokasi</button>
+    </div>
+    <div id="mAdmin"><h1>Administrator</h1>
+      <input id="aUser" placeholder="Username baru" autocapitalize="none">
+      <input id="aNama" placeholder="Nama lengkap">
+      <input id="aPass" type="password" placeholder="Password (min. 8 karakter)">
+      <button id="aSimpan" onclick="tambah()">Tambah administrator</button>
+      <button class="alt" onclick="formAdmin()">Batal</button>
+      <div class="tabel"><table id="tAdmin"></table></div>
+    </div>
+    <div id="mSekolah"><h1>Identitas instansi</h1>
+      <input id="sNama" placeholder="Nama instansi">
+      <label>Logo instansi (gambar) <input id="sLogo" type="file" accept="image/*"></label>
+      <button onclick="simpanSekolah()">Simpan identitas</button>
+      <h1>Data atasan (penanda tangan)</h1>
+      <input id="tTempat" placeholder="Tempat tanda tangan, contoh: Krui">
+      <label>Tanggal tanda tangan (kosong = tanggal unduh) <input id="tTanggal" type="date"></label>
+      <input id="tNama" placeholder="Nama Kepala">
+      <input id="tNip" inputmode="numeric" placeholder="NIP Kepala (jika ada)">
+      <button onclick="simpanAtasan()">Simpan data atasan</button>
+      <h1>Password layar penuh</h1>
+      <input id="kPass" type="password" placeholder="Password baru (min. 4 karakter)">
+      <button onclick="simpanKunci()">Simpan password layar</button>
+    </div>
+    <div id="mTukin"><h1>Tunjangan kinerja</h1>
+      <p>Potongan = persentase × total Tukin × jumlah kejadian. Izin tidak dipotong.</p>
+      <label>Bulan <input id="kBulan" type="month" onchange="lihatTukin()"></label>
+      <select id="kNip"></select>
+      <input id="kTotal" type="number" min="0" placeholder="Total Tukin (Rp, tanpa titik)">
+      <input id="kTelat" type="number" min="0" max="100" step="any" placeholder="% potongan per terlambat">
+      <input id="kAlpa" type="number" min="0" max="100" step="any" placeholder="% potongan per hari alpa">
+      <input id="kSakit" type="number" min="0" max="100" step="any" placeholder="% potongan per hari sakit">
+      <button onclick="simpanTukin()">Simpan perhitungan</button>
+      <button class="alt" onclick="lihatTukin()">Tampilkan</button>
+      <button class="alt" onclick="unduhTukin('xlsx')">Unduh Excel</button>
+      <button class="alt" onclick="unduhTukin('pdf')">Unduh PDF</button>
+      <div class="tabel"><table id="tTukin"></table></div>
+    </div>
+    <div id="mLisensi"><h1>Lisensi</h1>
+      <input id="liNama" placeholder="Nama pengguna">
+      <label>Tanggal mulai <input id="liMulai" type="date"></label>
+      <label>Tanggal akhir <input id="liAkhir" type="date"></label>
+      <button onclick="buatLisensi()">Buat kode lisensi</button>
+      <div class="tabel"><table id="tLisensi"></table></div>
+    </div>
+    <div id="mBackup"><h1>Backup dan restore</h1>
+      <button onclick="backup()">Unduh backup</button>
+      <p>Restore akan <b>mengganti</b> data pegawai, presensi, TUKIN, dan pengaturan dengan isi berkas.</p>
+      <input id="fRestore" type="file" accept=".json">
+      <div id="bRestore"></div>
+    </div>
+    <button class="alt" onclick="logout()">Keluar</button>
+  </section>
+</main>
+<div id="layar" class="kunci hide"><div>
+  <h1>Layar terkunci</h1>
+  <button class="utama" onclick="penuh()">Kembali ke layar penuh</button>
+  <input id="pLayar" type="password" placeholder="Password dari admin">
+  <button class="alt utama" onclick="bukaLayar()">Buka kunci</button>
+  <button class="alt utama" onclick="$('layar').classList.add('hide')">Tutup</button>
+</div></div>
+<div id="lisensi" class="kunci hide"><div>
+  <h1>Aplikasi terkunci</h1>
+  <p>Lisensi belum aktif atau sudah berakhir.</p>
+  <input id="kode" placeholder="Kode dari superadmin" autocapitalize="characters">
+  <button class="utama" onclick="aktifkan()">Aktifkan</button>
+  <button class="alt" onclick="$('lisensi').classList.add('hide'); tampil('masuk')">Login superadmin</button>
+</div></div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let token = '', nipLama = '';
+
+  const info = t => { $('pesan').textContent = t; if (t) scrollTo(0, 0); };
+  // GANTI dengan URL deployment Apps Script (berakhiran /exec)
+  const API_URL = 'https://script.google.com/macros/s/AKfycby1k7118zYN7JCZF4jK64tu7R_DBzHB01lruui0YLJHqaua55RcliNtGXjuRe8BzR5O/exec';
+  async function panggil(fn, ...args) {
+    info('Memproses…');
+    let h;
+    try {
+      const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args }) });
+      h = await r.json();
+    } catch (e) {
+      h = { error: 'Tidak bisa terhubung ke server. Periksa internet dan URL aplikasi.' };
+    }
+    if (h.error) {
+      if (h.error.startsWith('Sesi habis')) { akhiriSesi(); tampil('masuk'); }
+      info(h.error);
+      throw new Error(h.error);
+    }
+    info('');
+    return h.data;
+  }
+  function menu(id) {
+    ['mGuru', 'mJadwal', 'mHarian', 'mBulan', 'mLokasi', 'mAdmin', 'mSekolah', 'mTukin', 'mLisensi', 'mBackup'].forEach(m => {
+      $(m).classList.toggle('hide', m !== id);
+      document.querySelector(`nav button[onclick*="${m}"]`).classList.toggle('alt', m !== id);
+    });
+    info('');
+  }
+  function tampil(id) {
+    document.querySelector('main').classList.toggle('lebar', id === 'admin');
+    ['guru', 'masuk', 'admin'].forEach(s => $(s).classList.toggle('hide', s !== id));
+    info('');
+  }
+
+  let stream = null;
+  let tunda;
+  let dipilih = '';
+  const idPegawai = () => dipilih || $('nip').value.trim();
+  function pilih(p) {
+    dipilih = p.kunci;
+    $('nip').value = p.nama;
+    $('hasilCari').textContent = '';
+    $('identitas').textContent = `Nama: ${p.nama}\nNIP: ••••${p.ujung}`;
+  }
+  async function cariDaftar(q) {
+    let h = {};
+    try {
+      h = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn: 'cariPegawai', args: [q] }) })).json();
+    } catch (e) { h.error = 'Tidak bisa terhubung ke server.'; }
+    if ($('nip').value.trim() !== q) return;
+    $('identitas').textContent = h.error || (h.data.length ? '' : 'Tidak ditemukan.');
+    $('hasilCari').replaceChildren(...(h.data || []).map(p => {
+      const b = tombol(`${p.no}. ${p.nama}`, () => pilih(p));
+      b.classList.add('utama');
+      return b;
+    }));
+  }
+  function cariNama() {
+    clearTimeout(tunda);
+    const nip = $('nip').value.trim(), el = $('identitas');
+    el.textContent = '';
+    dipilih = '';
+    $('hasilCari').textContent = '';
+    if (!/^\d{5,}$/.test(nip)) {
+      if (/^\d{1,4}$/.test(nip) || nip.length >= 3) tunda = setTimeout(() => cariDaftar(nip), 600);
+      return;
+    }
+    tunda = setTimeout(async () => {
+      el.textContent = 'Mencari…';
+      let h;
+      try {
+        const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn: 'cekGuru', args: [nip] }) });
+        h = await r.json();
+      } catch (e) {
+        h = { error: 'Tidak bisa terhubung ke server.' };
+      }
+      if ($('nip').value.trim() !== nip) return; // NIP sudah diubah
+      el.textContent = h.error || `Nama: ${h.data}\nNIP: ${nip}`;
+    }, 700);
+  }
+  async function mulai() {
+    const nama = await panggil('cekGuru', idPegawai());
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    } catch (e) {
+      return info('Kamera tidak bisa dibuka (' + e.name + '). Izinkan akses kamera dan buka di Chrome/Safari.');
+    }
+    $('video').srcObject = stream;
+    $('nama').textContent = `Nama: ${nama}` + (dipilih ? '' : `\nNIP: ${$('nip').value.trim()}`);
+    $('langkahNip').classList.add('hide');
+    $('langkahFoto').classList.remove('hide');
+  }
+  function selesai() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    $('nip').value = '';
+    $('identitas').textContent = '';
+    $('hasilCari').textContent = '';
+    dipilih = '';
+    $('langkahNip').classList.remove('hide');
+    $('langkahFoto').classList.add('hide');
+  }
+  async function rekam() {
+    const v = $('video');
+    if (!v.videoWidth) return info('Kamera belum siap. Coba lagi.');
+    const c = document.createElement('canvas');
+    c.width = 480;
+    c.height = 480 * v.videoHeight / v.videoWidth;
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    $('rekam').disabled = true;
+    try {
+      const hasil = await panggil('simpanPresensi', idPegawai(), c.toDataURL('image/jpeg', 0.8), await posisi().catch(() => null));
+      selesai();
+      info(hasil);
+    } finally { $('rekam').disabled = false; }
+  }
+
+  async function masukAdmin() {
+    token = await panggil('login', $('user').value, $('pass').value);
+    sessionStorage.setItem('token', token);
+    $('pass').value = '';
+    await bukaAdmin();
+  }
+  async function bukaAdmin() {
+    const superadmin = await panggil('peran', token);
+    if (!superadmin && !(await panggil('statusLisensi')).aktif) { await logout(); return; }
+    $('lisensi').classList.add('hide');
+    $('bLisensi').classList.toggle('hide', !superadmin);
+    if (superadmin) gambarLisensi(await panggil('daftarLisensi', token));
+    $('siapa').textContent = 'Login sebagai: ' + await panggil('sesi', token);
+    $('tHarian').textContent = '';
+    const d = new Date(), hari = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    $('dari').value = hari.slice(0, 8) + '01';
+    $('sampai').value = hari;
+    $('bulan').value = $('kBulan').value = $('jBulan').value = hari.slice(0, 7);
+    $('tTukin').textContent = '';
+    $('tBulan').textContent = '';
+    tampil('admin');
+    menu('mGuru');
+    isiForm();
+    await muatData();
+  }
+  // Tiap daftar dimuat sendiri: satu kegagalan tidak mengosongkan yang lain
+  async function muatData() {
+    formAdmin();
+    const gagal = [];
+    for (const [nama, fn, gambar] of [
+      ['versi', 'versi', v => { if (v !== 20) throw new Error('versi lama'); }],
+      ['data guru', 'daftarGuru', gambarGuru], ['jadwal', 'getJadwal', gambarJadwal],
+      ['lokasi', 'getLokasi', gambarLokasi], ['hari libur', 'getLibur', gambarLibur],
+      ['administrator', 'daftarAdmin', gambarAdmin], ['data atasan', 'getAtasan', isiAtasan]]) {
+      try { gambar(await panggil(fn, ...(fn === 'versi' ? [] : [token]))); }
+      catch (e) { gagal.push(`${nama} (${e.message})`); }
+    }
+    if (gagal.length) info('Gagal memuat: ' + gagal.join('; ') + '. Pastikan Code.gs terbaru sudah di-deploy sebagai Versi baru.');
+  }
+
+  function sel(tr, isi) {
+    const td = tr.insertCell();
+    td.append(isi);
+  }
+  function tombol(teks, aksi) {
+    const b = document.createElement('button');
+    b.textContent = teks;
+    b.className = 'alt';
+    b.onclick = aksi;
+    return b;
+  }
+  function isiForm(nip = '', nama = '', jabatan = '', status = '', jenis = '', gol = '', shift = '1') {
+    $('fShift').value = shift || '1';
+    $('fStatus').value = status;
+    $('fJenis').value = jenis;
+    $('fGol').value = gol;
+    $('fJabatan').value = jabatan;
+    nipLama = nip;
+    $('fNip').value = nip;
+    $('fNama').value = nama;
+  }
+  function gambarGuru(data) {
+    $('tGuru').textContent = '';
+    $('kNip').replaceChildren(...data.map(([nip, nama]) => new Option(nama + ' - ' + nip, nip)));
+    $('eNip').replaceChildren(...data.map(([nip, nama]) => new Option(nama + ' - ' + nip, nip)));
+    data.forEach(([nip, nama, jabatan, status, jenis, gol, shift]) => {
+      const tr = $('tGuru').insertRow();
+      sel(tr, nip);
+      sel(tr, nama);
+      [jabatan, status, jenis, gol, 'Shift ' + (shift || 1)].forEach(x => sel(tr, x || '-'));
+      sel(tr, tombol('Edit', () => { isiForm(nip, nama, jabatan, status, jenis, gol, shift); $('fNama').focus(); }));
+      sel(tr, tombol('Hapus', async e => {
+        const b = e.target;
+        if (b.textContent === 'Hapus') return b.textContent = 'Yakin hapus?';
+        gambarGuru(await panggil('hapusGuru', token, nip));
+        isiForm();
+      }));
+    });
+  }
+  async function simpan() {
+    gambarGuru(await panggil('simpanGuru', token, nipLama, $('fNip').value, $('fNama').value, ...['fJabatan', 'fStatus', 'fJenis', 'fGol', 'fShift'].map(id => $(id).value)));
+    isiForm();
+    info('Data pegawai tersimpan.');
+  }
+  async function lihat() {
+    const data = await panggil('rekapHarian', token, $('dari').value, $('sampai').value);
+    $('tHarian').textContent = '';
+    if (!data.length) return info('Belum ada presensi pada rentang tanggal ini.');
+    const judul = $('tHarian').insertRow();
+    ['Tanggal', 'NIP', 'Nama', 'Absen masuk', 'Absen pulang', 'Keterangan', 'Foto masuk / Surat', 'Foto pulang', 'Aksi'].forEach(x => sel(judul, x));
+    data.forEach(r => {
+      const tr = $('tHarian').insertRow();
+      r.slice(0, 6).forEach(x => sel(tr, x));
+      r.slice(6).forEach(url => {
+        if (!url) return sel(tr, '-');
+        const a = document.createElement('a');
+        a.href = url;
+        a.target = '_blank';
+        a.textContent = 'Lihat';
+        sel(tr, a);
+      });
+      sel(tr, tombol('Edit', () => {
+        $('eTgl').value = r[0];
+        $('eNip').value = r[1];
+        $('eStatus').value = r[5];
+        $('eMasuk').value = r[3] === '-' ? '' : r[3].slice(0, 5);
+        $('ePulang').value = r[4] === '-' ? '' : r[4].slice(0, 5);
+        $('eStatus').scrollIntoView();
+      }));
+      const aksi = tr.cells[tr.cells.length - 1];
+      if (r[4] !== '-') aksi.append(tombolYakin('Reset pulang', () => hapus(r[0], r[1], true)));
+      aksi.append(tombolYakin('Hapus', () => hapus(r[0], r[1], false)));
+    });
+  }
+  async function unduh(format) {
+    simpanFile(await panggil('unduh', token, $('dari').value, $('sampai').value, format, cetak('ch')));
+  }
+  async function unduhBulanan(format) {
+    simpanFile(await panggil('unduhBulanan', token, $('bulan').value, format, cetak('cb')));
+  }
+  async function lihatBulanan() {
+    const data = await panggil('rekapBulanan', token, $('bulan').value);
+    $('tBulan').textContent = '';
+    data.forEach(r => { const tr = $('tBulan').insertRow(); r.forEach(x => sel(tr, String(x))); });
+  }
+  const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  let semuaJadwal = [];
+  function gambarJadwal(semua) {
+    if (semua) semuaJadwal = semua;
+    const j = semuaJadwal[$('pilihShift').value - 1] || [];
+    $('tJadwal').textContent = '';
+    const judul = $('tJadwal').insertRow();
+    ['Hari', 'Jam masuk', 'Batas terlambat', 'Jam pulang', 'Batas pulang'].forEach(x => sel(judul, x));
+    j.forEach((h, i) => {
+      const tr = $('tJadwal').insertRow();
+      sel(tr, HARI[i]);
+      ['masuk', 'batas', 'pulang', 'akhir'].forEach(k => {
+        const x = document.createElement('input');
+        x.type = 'time';
+        x.value = h[k] || '';
+        sel(tr, x);
+      });
+    });
+  }
+  async function simpanJadwal() {
+    const j = [...$('tJadwal').rows].slice(1).map(tr => {
+      const [masuk, batas, pulang, akhir] = [...tr.querySelectorAll('input')].map(x => x.value);
+      return { masuk, batas, pulang, akhir };
+    });
+    semuaJadwal = await panggil('setJadwal', token, $('pilihShift').value, j);
+    info('Jadwal tersimpan.');
+  }
+  function template() {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([['NIP', 'Nama', 'Jabatan', 'Status Kepegawaian', 'Jenis PTK', 'Golongan', 'Shift'], ['198001012005011001', 'Contoh (hapus baris ini)', 'Staf', 'PNS', 'Pegawai', 'III.a', '1']]);
+    ws['!cols'] = [{ wch: 22 }, { wch: 30 }, { wch: 20 }, { wch: 20 }, { wch: 18 }, { wch: 10 }, { wch: 8 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Pegawai');
+    XLSX.writeFile(wb, 'Format_Data_Pegawai.xlsx');
+  }
+  async function impor(input) {
+    const file = input.files[0];
+    if (!file) return;
+    const wb = XLSX.read(await file.arrayBuffer());
+    const baris = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true })
+      .slice(1).filter(r => r.length && !String(r[1]).startsWith('Contoh'));
+    input.value = '';
+    if (baris.some(r => typeof r[0] === 'number' && !Number.isSafeInteger(r[0]))) {
+      return info('Ada NIP berformat angka sehingga digitnya rusak. Ubah kolom NIP menjadi Teks, ketik ulang NIP, lalu unggah lagi.');
+    }
+    const hasil = await panggil('imporGuru', token, baris);
+    gambarGuru(await panggil('daftarGuru', token));
+    info(hasil);
+  }
+  function posisi() {
+    return new Promise((ok, gagal) => navigator.geolocation.getCurrentPosition(
+      p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), gagal,
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
+  }
+  async function atur() {
+    await panggil('aturPresensi', token, $('eTgl').value, $('eNip').value, $('eStatus').value, $('eMasuk').value, $('ePulang').value, await bacaSurat());
+    $('eSurat').value = '';
+    await lihat();
+    info('Kehadiran tersimpan.');
+  }
+  const KOLOM = { nama: 'Nama lokasi', lat: 'Lintang', lng: 'Bujur', radius: 'Radius (meter)' };
+  function gambarLokasi(data) {
+    $('daftarLokasi').replaceChildren(...[0, 1, 2].map(i => {
+      const kotak = document.createElement('fieldset'), judul = document.createElement('legend');
+      judul.textContent = 'Lokasi ' + (i + 1);
+      kotak.append(judul);
+      Object.entries(KOLOM).forEach(([k, label]) => {
+        const x = document.createElement('input');
+        x.name = k;
+        x.placeholder = label;
+        x.value = (data[i] || {})[k] ?? '';
+        kotak.append(x);
+      });
+      const isi = (k, v) => kotak.querySelector(`[name=${k}]`).value = v;
+      kotak.append(tombol('Pakai lokasi saya', async () => {
+        try {
+          const p = await posisi();
+          isi('lat', p.lat);
+          isi('lng', p.lng);
+        } catch (e) { info('Lokasi tidak terbaca. Izinkan akses lokasi.'); }
+      }), tombol('Kosongkan', () => Object.keys(KOLOM).forEach(k => isi(k, ''))));
+      return kotak;
+    }));
+  }
+  async function simpanLokasi() {
+    const daftar = [...$('daftarLokasi').children].map(kotak =>
+      Object.fromEntries([...kotak.querySelectorAll('input')].map(x => [x.name, x.value.trim()])));
+    await panggil('setLokasi', token, daftar);
+    info('Lokasi tersimpan.');
+  }
+  function gambarAdmin(data) {
+    $('tAdmin').textContent = '';
+    data.forEach(([u, nama]) => {
+      const tr = $('tAdmin').insertRow();
+      sel(tr, u);
+      sel(tr, nama);
+      sel(tr, tombol('Edit', () => formAdmin(u, nama)));
+      sel(tr, u === 'admin' ? 'Akun utama' : tombol('Hapus', async e => {
+        const b = e.target;
+        if (b.textContent === 'Hapus') return b.textContent = 'Yakin hapus?';
+        gambarAdmin(await panggil('hapusAdmin', token, u));
+      }));
+    });
+  }
+  let editAdmin = '';
+  function formAdmin(u = '', nama = '') {
+    editAdmin = u;
+    $('aUser').value = u;
+    $('aUser').readOnly = !!u;
+    $('aNama').value = nama;
+    $('aPass').value = '';
+    $('aPass').placeholder = u ? 'Password baru (kosongkan jika tetap)' : 'Password (min. 8 karakter)';
+    $('aSimpan').textContent = u ? 'Simpan perubahan' : 'Tambah administrator';
+  }
+  async function tambah() {
+    const isi = [$('aNama').value, $('aPass').value];
+    gambarAdmin(editAdmin ? await panggil('ubahAdmin', token, editAdmin, ...isi)
+      : await panggil('tambahAdmin', token, $('aUser').value, ...isi));
+    formAdmin();
+    info('Data administrator tersimpan.');
+  }
+  async function bacaSurat() {
+    const f = $('eSurat').files[0];
+    if (!f) return '';
+    if (f.size > 1048576) { info('Ukuran surat melebihi 1 MB.'); throw new Error('Surat terlalu besar'); }
+    return new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+  }
+  function pasangSekolah(d) {
+    $('sekolah').textContent = d.nama;
+    $('sNama').value = d.nama;
+    if (d.logo) $('logo').src = d.logo;
+    $('logo').classList.toggle('hide', !d.logo);
+  }
+  async function simpanSekolah() {
+    let logo = '';
+    const f = $('sLogo').files[0];
+    if (f) {
+      const img = await createImageBitmap(f), skala = Math.min(1, 240 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = img.width * skala;
+      c.height = img.height * skala;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      logo = c.toDataURL('image/png');
+    }
+    pasangSekolah(await panggil('setSekolah', token, $('sNama').value, logo));
+    $('sLogo').value = '';
+    info('Identitas instansi tersimpan.');
+  }
+  fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn: 'getSekolah', args: [] }) })
+    .then(r => r.json()).then(h => h.data && pasangSekolah(h.data)).catch(() => {});
+  function tombolYakin(teks, aksi) {
+    return tombol(teks, e => {
+      const b = e.target;
+      if (b.textContent === teks) return b.textContent = 'Yakin ' + teks.toLowerCase() + '?';
+      b.disabled = true;
+      aksi().catch(() => b.disabled = false);
+    });
+  }
+  async function hapus(tgl, nip, hanyaPulang) {
+    await panggil('hapusPresensi', token, tgl, nip, hanyaPulang);
+    await lihat();
+    info(hanyaPulang ? 'Absen pulang direset.' : 'Data presensi dihapus.');
+  }
+  function gambarLibur(data) {
+    $('tLibur').textContent = '';
+    data.forEach(([tgl, ket]) => {
+      const tr = $('tLibur').insertRow();
+      sel(tr, tgl);
+      sel(tr, ket);
+      sel(tr, tombolYakin('Hapus', async () => gambarLibur(await panggil('setLibur', token, tgl, ''))));
+    });
+  }
+  async function tambahLibur() {
+    if (!$('lKet').value.trim()) return info('Isi keterangan libur.');
+    gambarLibur(await panggil('setLibur', token, $('lTgl').value, $('lKet').value.trim()));
+    $('lTgl').value = $('lKet').value = '';
+    info('Hari libur tersimpan.');
+  }
+  const rp = x => 'Rp ' + x.toLocaleString('id-ID');
+  async function lihatTukin() {
+    const data = await panggil('rekapTukin', token, $('kBulan').value);
+    $('tTukin').textContent = '';
+    const judul = $('tTukin').insertRow();
+    ['Nama', 'Total Tukin', 'Terlambat', 'Alpa', 'Sakit', 'Izin', 'Total potongan', 'Bersih diterima', 'Aksi'].forEach(x => sel(judul, x));
+    data.forEach(([nip, nama, total, pT, pA, pS, nT, potT, nA, potA, nS, potS, nI, jumlah, bersih]) => {
+      const tr = $('tTukin').insertRow();
+      const rinci = (n, p, pot) => `${n} x ${p}% = ${rp(pot)}`;
+      [nama, rp(total), rinci(nT, pT, potT), rinci(nA, pA, potA), rinci(nS, pS, potS), String(nI), rp(jumlah), rp(bersih)].forEach(x => sel(tr, x));
+      sel(tr, tombol('Edit', () => {
+        [['kNip', nip], ['kTotal', total], ['kTelat', pT], ['kAlpa', pA], ['kSakit', pS]].forEach(([id, v]) => $(id).value = v);
+        $('kNip').scrollIntoView();
+      }));
+      tr.cells[tr.cells.length - 1].append(tombolYakin('Hapus', async () => {
+        await panggil('hapusTukin', token, $('kBulan').value, nip);
+        await lihatTukin();
+      }));
+    });
+  }
+  async function simpanTukin() {
+    await panggil('simpanTukin', token, ...['kBulan', 'kNip', 'kTotal', 'kTelat', 'kAlpa', 'kSakit'].map(id => $(id).value));
+    await lihatTukin();
+    info('Perhitungan tersimpan.');
+  }
+  async function unduhTukin(format) {
+    simpanFile(await panggil('unduhTukin', token, $('kBulan').value, format));
+  }
+  function pasangHalaman(id, judul) { // judul = jumlah baris judul
+    const tabel = $(id), nav = document.createElement('div'), ukuran = document.createElement('select');
+    nav.className = 'halaman';
+    [5, 10, 15, 20, 25, 50].forEach(n => ukuran.add(new Option(n + ' baris', n)));
+    ukuran.value = 10;
+    const ket = document.createElement('span');
+    let hal = 1;
+    const atur = () => {
+      const baris = [...tabel.rows].slice(judul), n = Number(ukuran.value);
+      const total = Math.max(1, Math.ceil(baris.length / n));
+      hal = Math.min(Math.max(hal, 1), total);
+      baris.forEach((tr, i) => tr.classList.toggle('hide', i < (hal - 1) * n || i >= hal * n));
+      ket.textContent = ` Halaman ${hal} dari ${total} (${baris.length} data) `;
+      sebelum.disabled = hal === 1;
+      lanjut.disabled = hal === total;
+    };
+    const sebelum = tombol('‹ Sebelumnya', () => { hal--; atur(); });
+    const lanjut = tombol('Berikutnya ›', () => { hal++; atur(); });
+    ukuran.onchange = () => { hal = 1; atur(); };
+    nav.append('Tampilkan', ukuran, sebelum, ket, lanjut);
+    tabel.parentElement.after(nav);
+    new MutationObserver(atur).observe(tabel, { childList: true, subtree: true });
+    atur();
+  }
+  ['tGuru', 'tLibur', 'tAdmin'].forEach(id => pasangHalaman(id, 0));
+  ['tHarian', 'tBulan', 'tTukin'].forEach(id => pasangHalaman(id, 1));
+  const ATASAN = { tempat: 'tTempat', tanggal: 'tTanggal', nama: 'tNama', nip: 'tNip' };
+  function isiAtasan(a) {
+    Object.entries(ATASAN).forEach(([k, id]) => $(id).value = a[k] || '');
+  }
+  async function simpanAtasan() {
+    await panggil('setAtasan', token, ...Object.values(ATASAN).map(id => $(id).value));
+    info('Data atasan tersimpan.');
+  }
+  const SETELAN = ['orientasi', 'kertas', 'kiri', 'kanan', 'atas', 'bawah'];
+  const cetak = p => Object.fromEntries(SETELAN.map(k => [k, $(p + k).value]));
+  ['ch', 'cb', 'cp', 'cj'].forEach(p => { // setelan diingat di perangkat ini
+    try {
+      Object.entries(JSON.parse(localStorage.getItem(p)) || {}).forEach(([k, v]) => $(p + k).value = v);
+    } catch (e) {}
+    $(p).onchange = () => localStorage.setItem(p, JSON.stringify(cetak(p)));
+  });
+  async function unduhFoto(format) {
+    simpanFile(await panggil('unduhFoto', token, $('dari').value, $('sampai').value, format));
+  }
+  async function backup() {
+    const data = await panggil('backup', token);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = `Backup_Presensi_${data.waktu}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+  async function restore() {
+    const f = $('fRestore').files[0];
+    if (!f) return info('Pilih berkas backup dulu.');
+    let data;
+    try { data = JSON.parse(await f.text()); }
+    catch (e) { return info('Berkas backup tidak valid.'); }
+    const hasil = await panggil('restore', token, data);
+    $('fRestore').value = '';
+    await muatData();
+    info(hasil);
+  }
+  async function unduhPegawai(format) {
+    simpanFile(await panggil('unduhPegawai', token, format, cetak('cp')));
+  }
+  async function unduhJadwal() {
+    simpanFile(await panggil('unduhJadwal', token, $('jBulan').value, cetak('cj')));
+  }
+  function simpanFile(f) {
+    const a = document.createElement('a');
+    a.href = `data:${f.tipe};base64,${f.data}`;
+    a.download = f.nama;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+  function akhiriSesi() {
+    token = '';
+    sessionStorage.removeItem('token');
+  }
+  async function logout() {
+    await panggil('keluar', token).catch(() => {});
+    akhiriSesi();
+    tampil('guru');
+    cekLisensi();
+  }
+  // Pulihkan sesi setelah halaman dimuat ulang
+  token = sessionStorage.getItem('token') || '';
+  if (token) bukaAdmin().catch(() => {});
+  // ---------- Lisensi ----------
+  async function cekLisensi() {
+    const l = await panggil('statusLisensi').catch(() => null);
+    if (l) $('lisensi').classList.toggle('hide', l.aktif || !!token);
+  }
+  async function aktifkan() {
+    await panggil('aktifkanLisensi', $('kode').value);
+    $('kode').value = '';
+    $('lisensi').classList.add('hide');
+    info('Lisensi aktif.');
+  }
+  function gambarLisensi(data) {
+    $('tLisensi').textContent = '';
+    data.forEach(l => {
+      const tr = $('tLisensi').insertRow();
+      [l.nama, l.mulai, l.akhir, l.kode].forEach(x => sel(tr, x));
+      sel(tr, tombolYakin('Hapus', async () => gambarLisensi(await panggil('hapusLisensi', token, l.kode))));
+    });
+  }
+  async function buatLisensi() {
+    gambarLisensi(await panggil('buatLisensi', token, $('liNama').value, $('liMulai').value, $('liAkhir').value));
+    info('Kode dibuat. Berikan kepada pengguna.');
+  }
+  pasangHalaman('tLisensi', 0);
+  // ---------- Layar penuh terkunci ----------
+  const terkunci = () => localStorage.getItem('kunciLayar') === '1';
+  function tandaiKunci(ya) {
+    localStorage.setItem('kunciLayar', ya ? '1' : '');
+    $('keAdmin').classList.toggle('hide', ya);
+    $('bPenuh').textContent = ya ? '🔓 Buka layar' : '⛶ Layar penuh';
+  }
+  function penuh() {
+    const el = document.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    $('layar').classList.add('hide');
+  }
+  async function kunciLayar() {
+    if (terkunci()) return $('layar').classList.remove('hide');
+    penuh();
+    try { await panggil('cekKunci', null); tandaiKunci(true); }
+    catch (e) { if (document.fullscreenElement) document.exitFullscreen(); }
+  }
+  async function bukaLayar() {
+    await panggil('cekKunci', $('pLayar').value);
+    $('pLayar').value = '';
+    tandaiKunci(false);
+    $('layar').classList.add('hide');
+    if (document.fullscreenElement) document.exitFullscreen();
+  }
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && terkunci()) $('layar').classList.remove('hide');
+  });
+  async function simpanKunci() {
+    await panggil('setKunci', token, $('kPass').value);
+    $('kPass').value = '';
+    info('Password layar tersimpan.');
+  }
+  // Saat terkunci, refresh tanpa memuat ulang agar tetap layar penuh
+  function segarkan() {
+    if (!terkunci()) return location.reload();
+    selesai();
+    info('');
+    cekLisensi();
+  }
+  setInterval(() => {
+    const d = new Date();
+    $('jam').textContent = d.toLocaleTimeString('id-ID');
+    $('tgl').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }, 1000);
+  if (terkunci()) { tandaiKunci(true); $('layar').classList.remove('hide'); }
+  cekLisensi();
+  $('bRestore').append(tombolYakin('Restore data', async () => {
+    await restore();
+    const b = $('bRestore').firstChild;
+    b.textContent = 'Restore data';
+    b.disabled = false;
+  }));
+</script>
+</body>
+</html>

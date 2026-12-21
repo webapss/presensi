@@ -1,0 +1,6 @@
+{
+  "name": "e-Presensi Pegawai",
+  "description": "Aplikasi e-Presensi pegawai berbasis Firebase dan GitHub lengkap dengan kiosk kamera GPS, rekap harian dan bulanan, tukin, dashboard notifikasi WhatsApp, serta manajemen pengguna berbasis peran.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

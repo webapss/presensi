@@ -1,0 +1,565 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'kruismpndua@gmail.com';
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasActiveUserDoc() {
+      return exists(userDocPath()) && get(userDocPath()).data.active == true;
+    }
+
+    function userRole() {
+      return hasActiveUserDoc() ? get(userDocPath()).data.role : 'none';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (isVerified() && userRole() == 'superadmin');
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (isVerified() && userRole() == 'admin');
+    }
+
+    function isOperator() {
+      return isAdmin() || (isVerified() && userRole() == 'operator');
+    }
+
+    function isStaff() {
+      return isOperator() || (isVerified() && userRole() == 'viewer');
+    }
+
+    function isDateStr(s) {
+      return s is string && s.size() == 10 && s.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isMonthStr(s) {
+      return s is string && s.size() == 7 && s.matches('^\\d{4}-\\d{2}$');
+    }
+
+    function isNipStr(s) {
+      return s is string && s.size() >= 5 && s.size() <= 20 && s.matches('^[0-9]{5,20}$');
+    }
+
+    function isShiftStr(s) {
+      return s is string && s in ['1', '2', '3'];
+    }
+
+    function invitePath(emailHash) {
+      return /databases/$(database)/documents/user_invites/$(emailHash);
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.emailHash is string && data.emailHash.size() == 64 && data.emailHash.matches('^[a-f0-9]{64}$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        data.role in ['superadmin', 'admin', 'operator', 'viewer', 'pending'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['admin', 'operator', 'viewer'] &&
+        data.notes is string && data.notes.size() <= 200 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return isNipStr(data.nip) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.phone is string && data.phone.size() <= 20 && data.phone.matches('^([0-9]{8,20})?$') &&
+        data.jabatan is string && data.jabatan.size() <= 100 &&
+        data.status is string && data.status in ['', 'PNS', 'PPPK', 'PPPKPW', 'TKS'] &&
+        data.jenisPtk is string && data.jenisPtk.size() <= 100 &&
+        data.golongan is string && data.golongan.size() <= 12 &&
+        isShiftStr(data.shift) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidKioskEmployee(data) {
+      return data.key is string && data.key.size() >= 8 && data.key.size() <= 64 && data.key.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.no is number && data.no >= 1 && data.no <= 100000 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.nipLast4 is string && data.nipLast4.size() == 4 && data.nipLast4.matches('^[0-9]{4}$') &&
+        data.nipHash is string && data.nipHash.size() == 64 && data.nipHash.matches('^[a-f0-9]{64}$') &&
+        isShiftStr(data.shift) &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return isDateStr(data.date) &&
+        isNipStr(data.nip) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isShiftStr(data.shift) &&
+        data.status in ['Tepat waktu', 'Terlambat', 'Izin', 'Sakit', 'Alpa'] &&
+        data.masukTime is string && data.masukTime.size() <= 8 &&
+        data.pulangTime is string && data.pulangTime.size() <= 8 &&
+        data.hasMasukPhoto is bool &&
+        data.hasPulangPhoto is bool &&
+        data.hasSurat is bool &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.waNotifiedMasuk is bool &&
+        data.waNotifiedPulang is bool &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceMedia(data) {
+      return data.attendanceId is string && data.attendanceId.size() >= 16 && data.attendanceId.size() <= 32 &&
+        data.attendanceId.matches('^\\d{4}-\\d{2}-\\d{2}_[0-9]{5,20}$') &&
+        data.kind in ['masuk', 'pulang', 'surat'] &&
+        data.mimeType in ['image/jpeg', 'image/png', 'application/pdf'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 650000 &&
+        data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHoliday(data) {
+      return isDateStr(data.date) &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 80 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTukin(data) {
+      return isMonthStr(data.month) &&
+        isNipStr(data.nip) &&
+        data.total is number && data.total >= 0 && data.total <= 1000000000 &&
+        data.pctLate is number && data.pctLate >= 0 && data.pctLate <= 100 &&
+        data.pctAlpha is number && data.pctAlpha >= 0 && data.pctAlpha <= 100 &&
+        data.pctSick is number && data.pctSick >= 0 && data.pctSick <= 100 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWaLog(data) {
+      return isDateStr(data.date) &&
+        data.nip is string && data.nip.size() <= 20 &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+        data.eventType in ['masuk', 'terlambat', 'pulang', 'belum_absen', 'izin_sakit_alpa', 'rekap_bulanan', 'kustom'] &&
+        data.channel in ['gateway_api', 'wa_me'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1200 &&
+        data.status in ['terkirim', 'gagal', 'dibuka_wa'] &&
+        data.errorDetail is string && data.errorDetail.size() <= 300 &&
+        data.sentBy is string && data.sentBy.size() >= 1 && data.sentBy.size() <= 128 &&
+        data.sentByName is string && data.sentByName.size() >= 1 && data.sentByName.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLicense(data) {
+      return data.code is string && data.code.size() >= 16 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isDateStr(data.startDate) &&
+        isDateStr(data.endDate) &&
+        data.startDate <= data.endDate &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSchoolSettings(data) {
+      return data.schoolName is string && data.schoolName.size() <= 120 &&
+        data.logoDataUrl is string && data.logoDataUrl.size() <= 450000 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSignatorySettings(data) {
+      return data.place is string && data.place.size() <= 80 &&
+        data.date is string && data.date.size() <= 10 &&
+        data.name is string && data.name.size() <= 120 &&
+        data.nip is string && data.nip.size() <= 30 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLocationsSettings(data) {
+      return data.items is list && data.items.size() <= 3 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchedulesSettings(data) {
+      return data.shift1 is list && data.shift1.size() == 7 && data.shift1[0] is map &&
+        data.shift2 is list && data.shift2.size() == 7 && data.shift2[0] is map &&
+        data.shift3 is list && data.shift3.size() == 7 && data.shift3[0] is map &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidKioskLockSettings(data) {
+      return data.salt is string && data.salt.size() >= 8 && data.salt.size() <= 64 &&
+        data.hash is string && data.hash.size() >= 32 && data.hash.size() <= 128 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLicenseSettings(data) {
+      return data.enforceLicense is bool &&
+        data.activeCode is string && data.activeCode.size() <= 24 &&
+        data.activeName is string && data.activeName.size() <= 120 &&
+        data.activeStart is string && data.activeStart.size() <= 10 &&
+        data.activeEnd is string && data.activeEnd.size() <= 10 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWaTemplatesSettings(data) {
+      return data.masuk is string && data.masuk.size() <= 1000 &&
+        data.terlambat is string && data.terlambat.size() <= 1000 &&
+        data.pulang is string && data.pulang.size() <= 1000 &&
+        data.belumAbsen is string && data.belumAbsen.size() <= 1000 &&
+        data.izinSakitAlpa is string && data.izinSakitAlpa.size() <= 1000 &&
+        data.rekapBulanan is string && data.rekapBulanan.size() <= 1000 &&
+        data.autoSend is bool &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---------- Users & RBAC ----------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid) && isVerified() &&
+        incoming().keys().hasAll(['uid', 'email', 'emailHash', 'displayName', 'photoURL', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'emailHash', 'displayName', 'photoURL', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        isValidUser(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            uid == request.auth.uid &&
+            incoming().uid == request.auth.uid &&
+            incoming().email == request.auth.token.email &&
+            incoming().active == true &&
+            (
+              (isBootstrappedSuperAdmin() && incoming().role == 'superadmin') ||
+              (
+                exists(invitePath(incoming().emailHash)) &&
+                get(invitePath(incoming().emailHash)).data.email == request.auth.token.email &&
+                incoming().role == get(invitePath(incoming().emailHash)).data.role
+              ) ||
+              incoming().role == 'pending'
+            )
+          ) ||
+          isSuperAdmin()
+        );
+
+      allow update: if isValidId(uid) && isVerified() && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().emailHash == existing().emailHash &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'role', 'active', 'updatedAt'])) ||
+          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(uid) && isSuperAdmin() && uid != request.auth.uid;
+    }
+
+    // ---------- User Invites ----------
+    match /user_invites/{emailHash} {
+      allow get: if isValidId(emailHash) && isVerified() && (isSuperAdmin() || resource == null || existing().email == request.auth.token.email);
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidId(emailHash) && isSuperAdmin() &&
+        incoming().keys().hasAll(['email', 'displayName', 'role', 'notes', 'createdBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['email', 'displayName', 'role', 'notes', 'createdBy', 'createdAt']) &&
+        isValidInvite(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if isValidId(emailHash) && isSuperAdmin() && isValidInvite(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'notes']);
+
+      allow delete: if isValidId(emailHash) && isSuperAdmin();
+    }
+
+    // ---------- Employees (PII Protected) ----------
+    match /employees/{nip} {
+      allow get: if isValidId(nip) && isStaff();
+      allow list: if isStaff();
+
+      allow create: if isValidId(nip) && isAdmin() &&
+        incoming().keys().hasAll(['nip', 'name', 'phone', 'jabatan', 'status', 'jenisPtk', 'golongan', 'shift', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nip', 'name', 'phone', 'jabatan', 'status', 'jenisPtk', 'golongan', 'shift', 'active', 'createdAt', 'updatedAt']) &&
+        isValidEmployee(incoming()) &&
+        incoming().nip == nip &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(nip) && isAdmin() && isValidEmployee(incoming()) &&
+        incoming().nip == existing().nip &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'jabatan', 'status', 'jenisPtk', 'golongan', 'shift', 'active', 'updatedAt']);
+
+      allow delete: if isValidId(nip) && isAdmin();
+    }
+
+    // ---------- Kiosk Employees (Non-PII Public Search Index) ----------
+    match /kiosk_employees/{empKey} {
+      allow get: if isValidId(empKey);
+      allow list: if resource.data.active == true;
+
+      allow create: if isValidId(empKey) && isAdmin() &&
+        incoming().keys().hasAll(['key', 'no', 'name', 'nipLast4', 'nipHash', 'shift', 'active', 'updatedAt']) &&
+        incoming().keys().hasOnly(['key', 'no', 'name', 'nipLast4', 'nipHash', 'shift', 'active', 'updatedAt']) &&
+        isValidKioskEmployee(incoming()) &&
+        incoming().key == empKey &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(empKey) && isAdmin() && isValidKioskEmployee(incoming()) &&
+        incoming().key == existing().key &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['no', 'name', 'nipLast4', 'nipHash', 'shift', 'active', 'updatedAt']);
+
+      allow delete: if isValidId(empKey) && isAdmin();
+    }
+
+    // ---------- Attendance ----------
+    match /attendance/{recordId} {
+      allow get: if isValidId(recordId) && isStaff();
+      allow list: if isStaff();
+
+      allow create: if isValidId(recordId) && isOperator() &&
+        incoming().keys().hasAll(['date', 'nip', 'name', 'shift', 'status', 'masukTime', 'pulangTime', 'hasMasukPhoto', 'hasPulangPhoto', 'hasSurat', 'notes', 'waNotifiedMasuk', 'waNotifiedPulang', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['date', 'nip', 'name', 'shift', 'status', 'masukTime', 'pulangTime', 'hasMasukPhoto', 'hasPulangPhoto', 'hasSurat', 'notes', 'waNotifiedMasuk', 'waNotifiedPulang', 'recordedBy', 'createdAt', 'updatedAt']) &&
+        isValidAttendance(incoming()) &&
+        recordId == incoming().date + '_' + incoming().nip &&
+        incoming().recordedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(recordId) && isOperator() && isValidAttendance(incoming()) &&
+        incoming().date == existing().date &&
+        incoming().nip == existing().nip &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().recordedBy == request.auth.uid || incoming().recordedBy == existing().recordedBy) &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shift', 'status', 'masukTime', 'pulangTime', 'hasMasukPhoto', 'hasPulangPhoto', 'hasSurat', 'notes', 'waNotifiedMasuk', 'waNotifiedPulang', 'recordedBy', 'updatedAt'])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'masukTime', 'pulangTime', 'hasMasukPhoto', 'hasPulangPhoto', 'hasSurat', 'notes', 'waNotifiedMasuk', 'waNotifiedPulang', 'recordedBy', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // ---------- Attendance Media ----------
+    match /attendance_media/{mediaId} {
+      allow get: if isValidId(mediaId) && isStaff();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(mediaId) && isOperator() &&
+        incoming().keys().hasAll(['attendanceId', 'kind', 'mimeType', 'dataUrl', 'uploadedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['attendanceId', 'kind', 'mimeType', 'dataUrl', 'uploadedBy', 'createdAt']) &&
+        isValidAttendanceMedia(incoming()) &&
+        mediaId == incoming().attendanceId + '_' + incoming().kind &&
+        incoming().uploadedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if isValidId(mediaId) && isOperator() && isValidAttendanceMedia(incoming()) &&
+        incoming().attendanceId == existing().attendanceId &&
+        incoming().kind == existing().kind &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['mimeType', 'dataUrl', 'uploadedBy']);
+
+      allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
+    // ---------- Holidays ----------
+    match /holidays/{date} {
+      allow get: if isValidId(date) && isStaff();
+      allow list: if isStaff();
+
+      allow create: if isValidId(date) && isAdmin() &&
+        incoming().keys().hasAll(['date', 'description', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['date', 'description', 'updatedBy', 'updatedAt']) &&
+        isValidHoliday(incoming()) &&
+        incoming().date == date &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(date) && isAdmin() && isValidHoliday(incoming()) &&
+        incoming().date == existing().date &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['description', 'updatedBy', 'updatedAt']);
+
+      allow delete: if isValidId(date) && isAdmin();
+    }
+
+    // ---------- Tukin ----------
+    match /tukin/{docId} {
+      allow get: if isValidId(docId) && isStaff();
+      allow list: if isStaff();
+
+      allow create: if isValidId(docId) && isAdmin() &&
+        incoming().keys().hasAll(['month', 'nip', 'total', 'pctLate', 'pctAlpha', 'pctSick', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['month', 'nip', 'total', 'pctLate', 'pctAlpha', 'pctSick', 'updatedBy', 'updatedAt']) &&
+        isValidTukin(incoming()) &&
+        docId == incoming().month + '_' + incoming().nip &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(docId) && isAdmin() && isValidTukin(incoming()) &&
+        incoming().month == existing().month &&
+        incoming().nip == existing().nip &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['total', 'pctLate', 'pctAlpha', 'pctSick', 'updatedBy', 'updatedAt']);
+
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // ---------- WhatsApp Notification Logs ----------
+    match /wa_logs/{logId} {
+      allow get: if isValidId(logId) && isStaff();
+      allow list: if isStaff();
+
+      allow create: if isValidId(logId) && isOperator() &&
+        incoming().keys().hasAll(['date', 'nip', 'employeeName', 'phone', 'eventType', 'channel', 'message', 'status', 'errorDetail', 'sentBy', 'sentByName', 'createdAt']) &&
+        incoming().keys().hasOnly(['date', 'nip', 'employeeName', 'phone', 'eventType', 'channel', 'message', 'status', 'errorDetail', 'sentBy', 'sentByName', 'createdAt']) &&
+        isValidWaLog(incoming()) &&
+        incoming().sentBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(logId) && isSuperAdmin();
+    }
+
+    // ---------- Licenses (Super Admin Only) ----------
+    match /licenses/{code} {
+      allow get: if isValidId(code) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidId(code) && isSuperAdmin() &&
+        incoming().keys().hasAll(['code', 'name', 'startDate', 'endDate', 'createdBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['code', 'name', 'startDate', 'endDate', 'createdBy', 'createdAt']) &&
+        isValidLicense(incoming()) &&
+        incoming().code == code &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(code) && isSuperAdmin();
+    }
+
+    // ---------- Settings ----------
+    match /settings/school {
+      allow get: if true;
+      allow create, update: if isAdmin() &&
+        incoming().keys().hasAll(['schoolName', 'logoDataUrl', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['schoolName', 'logoDataUrl', 'updatedBy', 'updatedAt']) &&
+        isValidSchoolSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    match /settings/signatory {
+      allow get: if isStaff();
+      allow create, update: if isAdmin() &&
+        incoming().keys().hasAll(['place', 'date', 'name', 'nip', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['place', 'date', 'name', 'nip', 'updatedBy', 'updatedAt']) &&
+        isValidSignatorySettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    match /settings/locations {
+      allow get: if isStaff();
+      allow create, update: if isAdmin() &&
+        incoming().keys().hasAll(['items', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['items', 'updatedBy', 'updatedAt']) &&
+        isValidLocationsSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    match /settings/schedules {
+      allow get: if isStaff();
+      allow create, update: if isAdmin() &&
+        incoming().keys().hasAll(['shift1', 'shift2', 'shift3', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['shift1', 'shift2', 'shift3', 'updatedBy', 'updatedAt']) &&
+        isValidSchedulesSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    match /settings/kiosk_lock {
+      allow get: if isStaff();
+      allow create, update: if isAdmin() &&
+        incoming().keys().hasAll(['salt', 'hash', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['salt', 'hash', 'updatedBy', 'updatedAt']) &&
+        isValidKioskLockSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    match /settings/license {
+      allow get: if true;
+      allow create, update: if isSuperAdmin() &&
+        incoming().keys().hasAll(['enforceLicense', 'activeCode', 'activeName', 'activeStart', 'activeEnd', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['enforceLicense', 'activeCode', 'activeName', 'activeStart', 'activeEnd', 'updatedBy', 'updatedAt']) &&
+        isValidLicenseSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    match /settings/wa_templates {
+      allow get: if isStaff();
+      allow create, update: if isAdmin() &&
+        incoming().keys().hasAll(['masuk', 'terlambat', 'pulang', 'belumAbsen', 'izinSakitAlpa', 'rekapBulanan', 'autoSend', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['masuk', 'terlambat', 'pulang', 'belumAbsen', 'izinSakitAlpa', 'rekapBulanan', 'autoSend', 'updatedBy', 'updatedAt']) &&
+        isValidWaTemplatesSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+  }
+}
